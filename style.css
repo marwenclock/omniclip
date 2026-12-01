@@ -101,10 +101,22 @@ small { color: var(--muted); font-weight: 400; }
 .logo-frame { width: 0.62em; height: 1em; margin-right: 0.22em; overflow: visible; }
 .brand:hover .logo-frame path { animation: logo-play 0.9s ease; transform-box: fill-box; transform-origin: center; }
 @keyframes logo-play { 40% { transform: scale(1.35); } }
-.logo-by { display: inline-flex; align-items: baseline; gap: 5px; text-decoration: none; white-space: nowrap; }
-.logo-byword { font-size: 11px; color: var(--muted); }
-.logo-bankasi { font-size: 12.5px; font-weight: 600; letter-spacing: 0.2em; color: var(--ink); }
-.logo-sup { font-size: 6.5px; font-weight: 600; letter-spacing: 0.24em; color: var(--muted); margin-left: -3px; position: relative; top: calc(-1cap * (12.5 / 6.5 - 1)); }
+/* BANKASI MEDIA "drum" lockup (brand/mask-lockup-drum-v1.svg), painted in the text colour so it follows the
+   theme. font-size = BANKASI's em; the gradient is MEDIA's light from above. Keep the words inside for screen readers. */
+.bm-logo {
+  display: inline-block; flex: none; width: 4.638em; height: 1.5493em; vertical-align: middle;
+  text-indent: 200%; overflow: hidden; white-space: nowrap;
+  background: linear-gradient(180deg, currentColor 0, currentColor 56.8%,
+    color-mix(in srgb, currentColor 70%, transparent) 56.8%, color-mix(in srgb, currentColor 95%, transparent) 69.77%,
+    currentColor 73.22%, color-mix(in srgb, currentColor 97.5%, transparent) 80.57%,
+    color-mix(in srgb, currentColor 65%, transparent) 100%);
+  -webkit-mask: url(/brand/mask-lockup-drum-v1.svg) 0 0 / 100% 100% no-repeat;
+  mask: url(/brand/mask-lockup-drum-v1.svg) 0 0 / 100% 100% no-repeat;
+}
+.bm-credit { display: inline-flex; align-items: center; gap: 0.45em; color: inherit; text-decoration: none; white-space: nowrap; vertical-align: middle; }
+.bm-credit .bm-logo { color: var(--ink); }
+.logo-by { gap: 6px; font-size: 11px; color: var(--muted); }
+.logo-by .bm-logo { font-size: 14px; }
 .top-file { display: flex; align-items: center; gap: 10px; min-width: 0; margin-left: 10px; padding-left: 16px; border-left: 1px solid var(--line); }
 .proj-name { min-width: 60px; max-width: 30vw; width: 22ch; border: 0; background: transparent; padding: 3px 6px; margin-left: -6px; border-radius: 6px; font-weight: 600; font-size: 13px; text-overflow: ellipsis; }
 .proj-name:hover { background: var(--surface); }
@@ -543,5 +555,6 @@ input[type="range"] { width: 100%; accent-color: #fff; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 @media (forced-colors: active) {
+  .bm-logo { forced-color-adjust: none; background: CanvasText; }
   .seg input:checked + span, .preset.on, .btn-solid { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }

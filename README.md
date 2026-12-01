@@ -1,4 +1,4 @@
-# ✂ OMNICLIP <sub>by BANKASI<sup>MEDIA</sup></sub>
+# ✂ OMNICLIP <sub>by <picture><source media="(prefers-color-scheme: dark)" srcset="brand/bankasi-media-drum-v1.svg"><img src="brand/bankasi-media-drum-dark-v1.svg" alt="BANKASI MEDIA" height="22"></picture></sub>
 
 **Turn long videos into vertical shorts with captions — free, in your browser, entirely on your device.**
 No account, no upload, no watermark. Your footage never leaves your computer.

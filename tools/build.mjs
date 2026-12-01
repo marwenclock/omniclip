@@ -125,11 +125,11 @@ function renderPage(pg) {
 <meta property="og:title" content="${esc(pg.title)}">
 <meta property="og:description" content="${esc(pg.description)}">
 <meta property="og:url" content="${url}">
-<meta property="og:image" content="${SITE}/og.png">
+<meta property="og:image" content="${SITE}/og-v2.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="${SITE}/og.png">
+<meta name="twitter:image" content="${SITE}/og-v2.png">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
@@ -270,7 +270,7 @@ ${pageHeaders}
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
 
-/og.png
+/og-v2.png
   Cache-Control: public, max-age=604800
 
 /icon-*
@@ -280,6 +280,9 @@ ${pageHeaders}
   Cache-Control: public, max-age=604800
 
 /favicon.svg
+  Cache-Control: public, max-age=604800
+
+/brand/*
   Cache-Control: public, max-age=604800
 
 /sample/*
