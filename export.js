@@ -25,6 +25,14 @@ export const within = (ms, what, setup) => new Promise((res, rej) => {
   setup((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); });
 });
 const abortErr = () => Object.assign(new Error('Export cancelled.'), { name: 'AbortError' });
+// A hidden tab gets about one frame a second, which would record a slideshow, so
+// recording pauses while the tab is hidden and carries on when it is visible again.
+const whenVisible = (signal) => document.hidden ? new Promise((res, rej) => {
+  const on = () => { if (!document.hidden) { done(); res(); } };
+  const ab = () => { done(); rej(abortErr()); };
+  const done = () => { document.removeEventListener('visibilitychange', on); signal?.removeEventListener('abort', ab); };
+  document.addEventListener('visibilitychange', on); signal?.addEventListener('abort', ab);
+}) : Promise.resolve();
 
 export async function openVideo(url) {
   const v = document.createElement('video');
@@ -108,6 +116,7 @@ export async function exportClip(job, { onProgress, signal } = {}) {
       v.playbackRate = speed; v.preservesPitch = true;
       await seek(v, r.start);
       check();
+      if (document.hidden) { onProgress?.(done / total, 'Paused'); await whenVisible(signal); }
       const frame = (st) => {
         const seqT = done + (st - r.start) / speed;
         let g = level; // fades follow the output timeline
@@ -126,21 +135,34 @@ export async function exportClip(job, { onProgress, signal } = {}) {
       frame(r.start);
       if (i === 0) rec.start(1000); else rec.resume();
       await v.play().catch((e) => { throw new Error(`The browser refused to play the source (${e.message}).`); });
-      let lastT = -1, stalls = 0;
+      let lastT = -1, stalls = 0, hiddenAt = false;
       await new Promise((resolve, reject) => {
         let finished = false;
+        const onVis = () => {
+          if (finished) return;
+          if (document.hidden && !hiddenAt) { hiddenAt = true; v.pause(); rec.pause(); onProgress?.(Math.min(1, (done + (v.currentTime - r.start) / speed) / total), 'Paused'); }
+          else if (!document.hidden && hiddenAt) {
+            hiddenAt = false; frame(Math.min(v.currentTime, r.end)); rec.resume(); stalls = 0;
+            v.play().catch((e) => { finished = true; cleanup(); reject(new Error(`The browser refused to play the source (${e.message}).`)); });
+            next(loop);
+          }
+        };
+        const cleanup = () => { clearInterval(backup); document.removeEventListener('visibilitychange', onVis); };
+        document.addEventListener('visibilitychange', onVis);
         const next = (fn) => (hasVideo && v.requestVideoFrameCallback) ? v.requestVideoFrameCallback(fn) : requestAnimationFrame(fn);
         const tick = () => {
           if (finished) return true;
-          if (signal?.aborted) { finished = true; clearInterval(backup); reject(abortErr()); return true; }
+          if (signal?.aborted) { finished = true; cleanup(); reject(abortErr()); return true; }
+          if (hiddenAt) return true; // paused; onVis restarts the loop
           frame(Math.min(v.currentTime, r.end));
-          if (v.currentTime >= r.end || v.ended) { finished = true; clearInterval(backup); resolve(); return true; }
+          if (v.currentTime >= r.end || v.ended) { finished = true; cleanup(); resolve(); return true; }
           return false;
         };
         backup = setInterval(() => {
           // Keeps drawing if frame callbacks stall; gives up if playback stops moving for ~8 s.
+          if (hiddenAt) { if (signal?.aborted) tick(); return; }
           if (v.currentTime === lastT && !v.paused) {
-            if (++stalls > 32) { finished = true; clearInterval(backup); reject(new Error('Playback stalled. Keep this tab visible while exporting.')); return; }
+            if (++stalls > 32) { finished = true; cleanup(); reject(new Error('Playback stalled. Keep this tab visible while exporting.')); return; }
           } else stalls = 0;
           lastT = v.currentTime;
           tick();

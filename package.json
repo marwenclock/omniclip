@@ -1,0 +1,13 @@
+{
+  "name": "omniclip",
+  "private": true,
+  "type": "module",
+  "description": "Dev-only: tests for the static site. The site itself has no build step or dependencies.",
+  "scripts": {
+    "test": "node --test test/unit/*.test.js",
+    "test:e2e": "node test/e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63"
+  }
+}

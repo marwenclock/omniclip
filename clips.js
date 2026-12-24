@@ -103,7 +103,33 @@ export function shortTitle(text) {
 
 // Instant mode (no AI): every sentence is a candidate opening line. Score it
 // by its own hook signals (weighted most) plus the next few sentences, pick
-// the best non-overlapping starts, and run each to a sentence end at 25-55 s.
+// the best non-overlapping starts, then choose where each one ends.
+// A line that changes topic ("Anyway, back to…", "Okay, a few notes") or is
+// filler (outros, sponsor reads) ends the moment, so a clip stops on its
+// payoff instead of running into the next segment of the show.
+const TRANSITION = /^(anyway|anyways|okay|ok|alright|all right|moving on|back to|speaking of|that'?s (about )?it|that is (about )?it|let'?s (move|get) (on|back)|next up|so anyway)\b/i;
+const PAYOFF = /\b(that'?s why|that is why|so (the|my) (lesson|point)|if you take one thing|the lesson|the point is|bottom line|in the end|and that'?s|which is why|remember)\b/i;
+const breaksTopic = (s) => TRANSITION.test(s.text.trim()) || (s.text.match(FILLER) || []).length > 0;
+export function clipEnd(ss, i, { min = 15, max = 55, ideal = 35 } = {}) {
+  let best = null;
+  for (let b = i; b < ss.length; b++) {
+    const dur = ss[b].end - ss[i].start;
+    if (dur > max) break;
+    if (b > i && breaksTopic(ss[b])) break; // never run into the next topic
+    if (dur < min) continue;
+    const next = ss[b + 1];
+    let v = -Math.abs(dur - ideal) / 15;                      // mild pull toward a natural short length
+    if (!next || breaksTopic(next) || next.start - ss[b].end > 0.6) v += 3; // clean boundary after it
+    if (PAYOFF.test(ss[b].text) || /!$/.test(ss[b].text)) v += 1.5;          // lands on a payoff
+    if (/\?$/.test(ss[b].text)) v -= 2;                                         // don't end on a question
+    if (!best || v > best.v) best = { b, v };
+  }
+  if (best) return best.b;
+  // Nothing reaches the minimum before the topic changes: keep what there is.
+  let b = i;
+  while (b < ss.length - 1 && !breaksTopic(ss[b + 1]) && ss[b + 1].end - ss[i].start <= max) b++;
+  return b;
+}
 export function instantClips(segments, n) {
   const ss = sentences(segments);
   const cands = ss.map((s, i) => {
@@ -113,8 +139,7 @@ export function instantClips(segments, n) {
   const top = cands[0]?.v || 1;
   const clips = [];
   for (const c of cands) {
-    let b = c.i;
-    while (b < ss.length - 1 && ss[b].end - ss[c.i].start < 25 && ss[b + 1].end - ss[c.i].start <= 55) b++;
+    const b = clipEnd(ss, c.i);
     const clip = {
       start: ss[c.i].start, end: ss[b].end,
       title: shortTitle(ss[c.i].text),

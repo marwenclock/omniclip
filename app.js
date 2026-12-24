@@ -87,7 +87,7 @@ const gpuReady = (async () => {
     else if (!adapter.features.has('shader-f16')) { gpu.weak = true; gpu.name = 'an older graphics card'; }
   }
   explainOptions();
-  if (!hasGPU) { $('gpuNote').textContent = 'Transcription will be slower in this browser. For the full experience, use a recent Chrome or Edge on a computer.'; $('gpuNote').hidden = false; }
+  if (!hasGPU) { $('gpuNote').textContent = 'This browser has no WebGPU, so transcription runs slower and moments are picked from the transcript without the on-device AI. For the full experience, use a recent Chrome or Edge on a computer.'; $('gpuNote').hidden = false; }
 })();
 if (!exportMime) { $('exportNote').textContent = 'This browser can’t record video, so you can transcribe, edit and download subtitles here but not export shorts. Use Chrome or Edge on a computer to export.'; $('exportNote').hidden = false; }
 
@@ -165,7 +165,14 @@ function readMeta(url) {
     const v = document.createElement('video');
     v.preload = 'metadata'; v.src = url;
     const done = () => { res({ duration: Number.isFinite(v.duration) ? v.duration : 0, width: v.videoWidth, height: v.videoHeight }); v.removeAttribute('src'); v.load(); };
-    v.onloadedmetadata = done; v.onerror = () => res(null); setTimeout(() => res(null), 15000);
+    // WebM files from screen and browser recorders often have no duration in their header
+    // (it reads as Infinity); seeking past the end makes the browser find the real length.
+    v.onloadedmetadata = () => {
+      if (Number.isFinite(v.duration) && v.duration > 0) { done(); return; }
+      v.ondurationchange = () => { if (Number.isFinite(v.duration) && v.duration > 0) { v.ondurationchange = null; done(); } };
+      v.currentTime = 1e7;
+    };
+    v.onerror = () => res(null); setTimeout(() => res(null), 15000);
   });
 }
 function linkFile(src, file) {
