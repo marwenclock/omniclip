@@ -298,6 +298,7 @@ async function runBrowser(name, base) {
     const tt = async (test, fn) => { const t0 = Date.now(); try { results.push({ browser: name, test, status: 'pass', note: await fn(), ms: Date.now() - t0 }); } catch (e) { results.push({ browser: name, test, status: 'fail', note: e.message.split('\n')[0], ms: Date.now() - t0 }); } log(`  ${results.at(-1).status} ${test} · ${results.at(-1).note}`); };
     await tt('real transcription + moments (Whisper)', async () => {
       await pg.goto(base);
+      await pg.click('#settingsToggle'); // the options sit in a panel that starts closed
       await pg.selectOption('#finder', 'instant'); await pg.selectOption('#quality', 'fast');
       const [ch] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('#pickShorts')]);
       await ch.setFiles(`${HERE}podcast.wav`);
