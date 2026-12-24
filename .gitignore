@@ -9,3 +9,7 @@ Thumbs.db
 *.log
 .wrangler/
 dist/
+test/fixtures/
+test/.profile/
+test/e2e-results.json
+node_modules/

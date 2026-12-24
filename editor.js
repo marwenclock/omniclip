@@ -933,13 +933,15 @@ async function runQueue() {
   running = true;
   for (let job; (job = R.jobs.find((j) => j.state === 'queued'));) {
     job.state = 'running'; job.ctrl = new AbortController(); job.t0 = performance.now();
-    renderTray();
+    renderTray(); updateHiddenTitle();
     try {
       const engine = job.fast && R.hooks.fastExport ? R.hooks.fastExport : exportClip;
       const res = await engine(job.snap, {
         signal: job.ctrl.signal,
         onProgress: (p, label) => {
           job.progress = p; job.label = label;
+          if (label === 'Paused') job.pausedAt ??= performance.now();
+          else if (job.pausedAt) { if (job.recT0) job.recT0 += performance.now() - job.pausedAt; job.pausedAt = null; }
           const left = label === 'Recording' && p > 0.05 ? ((performance.now() - (job.recT0 ||= performance.now())) / p) * (1 - p) / 1000 : null;
           job.eta = left;
           throttleTray();

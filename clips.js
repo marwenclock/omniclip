@@ -95,15 +95,56 @@ const signal = (t) => 2 * (t.match(HOOK) || []).length + 1.5 * (t.match(STORY) |
   + 1.5 * (t.match(/\?/g) || []).length + 0.7 * (t.match(/[$£€%!]|\b\d{2,}\b/g) || []).length
   - 3 * (t.match(FILLER) || []).length;
 
-// A title from an opening line: whole if short, otherwise cut at a word with an ellipsis.
+// A title from an opening line. Spoken lead-ins ("Now let me tell you about",
+// "Here is") are dropped, a question inside the line becomes the title, and a long
+// line is cut at a clause, or at a word with an ellipsis (questions may run to 10 words).
+const LEAD_IN = /^(?:(?:so|and|but|now|okay|ok|well|look|listen|honestly)[,\s]+)*(?:(?:let me|i want to|i'?m going to|i'?ll|we need to|we'?re going to) (?:tell you|talk|talk to you|share)(?: about)?|here'?s|here is|there'?s|this is)\s+/i;
 export function shortTitle(text) {
-  const words = text.replace(/[.!?,;:]+$/, '').split(/\s+/).filter(Boolean);
-  return words.length <= 8 ? words.join(' ') : words.slice(0, 7).join(' ').replace(/[,;:]$/, '') + '…';
+  let t = text.trim();
+  const q = t.match(/(?:^|[,;:]\s*)((?:should|would|could|can|do|does|did|is|are|was|why|what|how|when|who|where|which|will)\b[^,;:?]*\?)/i);
+  if (q && q[1].split(/\s+/).length >= 3) t = q[1];
+  else t = t.replace(LEAD_IN, '');
+  const ask = /\?$/.test(t);
+  let words = t.replace(/[.!?,;:]+$/, '').split(/\s+/).filter(Boolean);
+  if (words.length > (ask ? 10 : 9)) {
+    const clause = t.split(/[,;:]/)[0].split(/\s+/).filter(Boolean);
+    words = clause.length >= 5 && clause.length <= 9 ? clause : words.slice(0, 8).concat('');
+  }
+  let out = words.join(' ').replace(/[,;:]$/, '').trim();
+  if (words.at(-1) === '') out = out.replace(/[,;:]$/, '') + '…';
+  else if (ask) out += '?';
+  return out.charAt(0).toUpperCase() + out.slice(1);
 }
 
 // Instant mode (no AI): every sentence is a candidate opening line. Score it
 // by its own hook signals (weighted most) plus the next few sentences, pick
-// the best non-overlapping starts, and run each to a sentence end at 25-55 s.
+// the best non-overlapping starts, then choose where each one ends.
+// A line that changes topic ("Anyway, back to…", "Okay, a few notes") or is
+// filler (outros, sponsor reads) ends the moment, so a clip stops on its
+// payoff instead of running into the next segment of the show.
+const TRANSITION = /^(anyway|anyways|okay|ok|alright|all right|moving on|back to|speaking of|that'?s (about )?it|that is (about )?it|let'?s (move|get) (on|back)|next up|so anyway)\b/i;
+const PAYOFF = /\b(that'?s why|that is why|so (the|my) (lesson|point)|if you take one thing|the lesson|the point is|bottom line|in the end|and that'?s|which is why|remember)\b/i;
+const breaksTopic = (s) => TRANSITION.test(s.text.trim()) || (s.text.match(FILLER) || []).length > 0;
+export function clipEnd(ss, i, { min = 15, max = 55, ideal = 35 } = {}) {
+  let best = null;
+  for (let b = i; b < ss.length; b++) {
+    const dur = ss[b].end - ss[i].start;
+    if (dur > max) break;
+    if (b > i && breaksTopic(ss[b])) break; // never run into the next topic
+    if (dur < min) continue;
+    const next = ss[b + 1];
+    let v = -Math.abs(dur - ideal) / 15;                      // mild pull toward a natural short length
+    if (!next || breaksTopic(next) || next.start - ss[b].end > 0.6) v += 3; // clean boundary after it
+    if (PAYOFF.test(ss[b].text) || /!$/.test(ss[b].text)) v += 1.5;          // lands on a payoff
+    if (/\?$/.test(ss[b].text)) v -= 2;                                         // don't end on a question
+    if (!best || v > best.v) best = { b, v };
+  }
+  if (best) return best.b;
+  // Nothing reaches the minimum before the topic changes: keep what there is.
+  let b = i;
+  while (b < ss.length - 1 && !breaksTopic(ss[b + 1]) && ss[b + 1].end - ss[i].start <= max) b++;
+  return b;
+}
 export function instantClips(segments, n) {
   const ss = sentences(segments);
   const cands = ss.map((s, i) => {
@@ -113,8 +154,7 @@ export function instantClips(segments, n) {
   const top = cands[0]?.v || 1;
   const clips = [];
   for (const c of cands) {
-    let b = c.i;
-    while (b < ss.length - 1 && ss[b].end - ss[c.i].start < 25 && ss[b + 1].end - ss[c.i].start <= 55) b++;
+    const b = clipEnd(ss, c.i);
     const clip = {
       start: ss[c.i].start, end: ss[b].end,
       title: shortTitle(ss[c.i].text),

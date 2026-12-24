@@ -87,9 +87,10 @@ const gpuReady = (async () => {
     else if (!adapter.features.has('shader-f16')) { gpu.weak = true; gpu.name = 'an older graphics card'; }
   }
   explainOptions();
-  if (!hasGPU) { $('gpuNote').textContent = 'Transcription will be slower in this browser. For the full experience, use a recent Chrome or Edge on a computer.'; $('gpuNote').hidden = false; }
+  if (!hasGPU) { $('gpuNote').textContent = 'This browser has no WebGPU, so transcription runs slower and moments are picked from the transcript without the on-device AI. For the full experience, use a recent Chrome or Edge on a computer.'; $('gpuNote').hidden = false; }
 })();
-if (!exportMime) { $('exportNote').textContent = 'This browser can’t record video, so you can transcribe, edit and download subtitles here but not export shorts. Use Chrome or Edge on a computer to export.'; $('exportNote').hidden = false; }
+if (!window.AudioContext) { $('exportNote').textContent = 'This browser can’t process audio, so it can’t open files for transcription or export them. Use a recent Chrome, Edge, Firefox or Safari.'; $('exportNote').hidden = false; }
+else if (!exportMime) { $('exportNote').textContent = 'This browser can’t record video, so you can transcribe, edit and download subtitles here but not export shorts. Use Chrome or Edge on a computer to export.'; $('exportNote').hidden = false; }
 
 // ---------- About, support, storage ----------
 const HEART = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16.5s-6-3.6-6-8.1A3.4 3.4 0 0 1 10 6.3a3.4 3.4 0 0 1 6 2.1c0 4.5-6 8.1-6 8.1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
@@ -165,7 +166,14 @@ function readMeta(url) {
     const v = document.createElement('video');
     v.preload = 'metadata'; v.src = url;
     const done = () => { res({ duration: Number.isFinite(v.duration) ? v.duration : 0, width: v.videoWidth, height: v.videoHeight }); v.removeAttribute('src'); v.load(); };
-    v.onloadedmetadata = done; v.onerror = () => res(null); setTimeout(() => res(null), 15000);
+    // WebM files from screen and browser recorders often have no duration in their header
+    // (it reads as Infinity); seeking past the end makes the browser find the real length.
+    v.onloadedmetadata = () => {
+      if (Number.isFinite(v.duration) && v.duration > 0) { done(); return; }
+      v.ondurationchange = () => { if (Number.isFinite(v.duration) && v.duration > 0) { v.ondurationchange = null; done(); } };
+      v.currentTime = 1e7;
+    };
+    v.onerror = () => res(null); setTimeout(() => res(null), 15000);
   });
 }
 function linkFile(src, file) {
