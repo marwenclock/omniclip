@@ -33,3 +33,18 @@ test('a monologue with no topic change still gets a usable clip', () => {
   const [c] = instantClips(mono, 1);
   assert.ok(c && c.end - c.start >= 15 && c.end - c.start <= 55);
 });
+
+// Titles: spoken lead-ins go, a question inside the line becomes the title, and
+// nothing stops right before the point ("Now let me tell you about the…").
+import { shortTitle } from '../../clips.js';
+test('titles drop lead-ins and keep the point', () => {
+  assert.equal(shortTitle('Now let me tell you about the worst mistake I ever made.'), 'The worst mistake I ever made');
+  assert.equal(shortTitle('Here is a question I get all the time, should you work for free to build a portfolio?'), 'Should you work for free to build a portfolio?');
+  assert.equal(shortTitle('Here is something nobody tells you.'), 'Something nobody tells you');
+  assert.equal(shortTitle('Why?'), 'Why?');
+  const long = shortTitle('I sat on the floor of my office at two in the morning and honestly thought my business was over.');
+  assert.ok(long.endsWith('…') && long.split(' ').length <= 9, long);
+});
+test('sample clips get readable titles', () => {
+  for (const c of clips) assert.ok(!/^(now|here|let me|so)\b/i.test(c.title), `lead-in left in "${c.title}"`);
+});

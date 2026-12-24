@@ -95,10 +95,25 @@ const signal = (t) => 2 * (t.match(HOOK) || []).length + 1.5 * (t.match(STORY) |
   + 1.5 * (t.match(/\?/g) || []).length + 0.7 * (t.match(/[$£€%!]|\b\d{2,}\b/g) || []).length
   - 3 * (t.match(FILLER) || []).length;
 
-// A title from an opening line: whole if short, otherwise cut at a word with an ellipsis.
+// A title from an opening line. Spoken lead-ins ("Now let me tell you about",
+// "Here is") are dropped, a question inside the line becomes the title, and a long
+// line is cut at a clause, or at a word with an ellipsis (questions may run to 10 words).
+const LEAD_IN = /^(?:(?:so|and|but|now|okay|ok|well|look|listen|honestly)[,\s]+)*(?:(?:let me|i want to|i'?m going to|i'?ll|we need to|we'?re going to) (?:tell you|talk|talk to you|share)(?: about)?|here'?s|here is|there'?s|this is)\s+/i;
 export function shortTitle(text) {
-  const words = text.replace(/[.!?,;:]+$/, '').split(/\s+/).filter(Boolean);
-  return words.length <= 8 ? words.join(' ') : words.slice(0, 7).join(' ').replace(/[,;:]$/, '') + '…';
+  let t = text.trim();
+  const q = t.match(/(?:^|[,;:]\s*)((?:should|would|could|can|do|does|did|is|are|was|why|what|how|when|who|where|which|will)\b[^,;:?]*\?)/i);
+  if (q && q[1].split(/\s+/).length >= 3) t = q[1];
+  else t = t.replace(LEAD_IN, '');
+  const ask = /\?$/.test(t);
+  let words = t.replace(/[.!?,;:]+$/, '').split(/\s+/).filter(Boolean);
+  if (words.length > (ask ? 10 : 9)) {
+    const clause = t.split(/[,;:]/)[0].split(/\s+/).filter(Boolean);
+    words = clause.length >= 5 && clause.length <= 9 ? clause : words.slice(0, 8).concat('');
+  }
+  let out = words.join(' ').replace(/[,;:]$/, '').trim();
+  if (words.at(-1) === '') out = out.replace(/[,;:]$/, '') + '…';
+  else if (ask) out += '?';
+  return out.charAt(0).toUpperCase() + out.slice(1);
 }
 
 // Instant mode (no AI): every sentence is a candidate opening line. Score it

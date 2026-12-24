@@ -13,10 +13,28 @@ const FPS = 30;
 export const fastSupported = () => 'VideoEncoder' in window && 'AudioEncoder' in window && 'VideoFrame' in window;
 const abortErr = () => Object.assign(new Error('Export cancelled.'), { name: 'AbortError' });
 
+// Some encoders (Firefox with H.264 High profile) emit B-frames, whose out-of-order
+// timestamps the MP4 muxer rejects. A short test encode finds a profile that doesn't.
+async function inOrder(cfg) {
+  try {
+    const ts = [];
+    const enc = new VideoEncoder({ output: (c) => ts.push(c.timestamp), error: () => {} });
+    enc.configure(cfg);
+    const cv = new OffscreenCanvas(cfg.width, cfg.height), g = cv.getContext('2d');
+    for (let f = 0; f < 6; f++) {
+      g.fillStyle = `hsl(${f * 50},70%,50%)`; g.fillRect(0, 0, cfg.width, cfg.height);
+      g.fillStyle = '#fff'; g.fillRect(f * 60, cfg.height / 3, 200, 200);
+      const fr = new VideoFrame(cv, { timestamp: Math.round((f * 1e6) / FPS) });
+      enc.encode(fr, { keyFrame: f === 0 }); fr.close();
+    }
+    await enc.flush(); enc.close();
+    return ts.length > 0 && ts.every((t, i) => !i || t > ts[i - 1]);
+  } catch { return false; }
+}
 async function pickVideoCodec(w, h) {
   for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42003e', 'avc1.640033']) {
     const cfg = { codec, width: w, height: h, bitrate: w * h >= 1920 * 1080 * 0.9 ? 8_000_000 : 5_000_000, framerate: FPS, avc: { format: 'avc' } };
-    if ((await VideoEncoder.isConfigSupported(cfg).catch(() => ({}))).supported) return cfg;
+    if ((await VideoEncoder.isConfigSupported(cfg).catch(() => ({}))).supported && await inOrder(cfg)) return cfg;
   }
   throw new Error('This browser can’t encode H.264 video with WebCodecs.');
 }

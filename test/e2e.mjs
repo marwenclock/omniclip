@@ -78,13 +78,15 @@ async function openEdit(page, file) {
   await waitFor(page, () => !document.getElementById('work').hidden && document.querySelectorAll('#clips .clip').length > 0, null, 20000, 'the editor with one clip');
 }
 // Trim the selected clip to the given ranges and export it; returns what came out.
-async function exportRanges(page, ranges, { hideAt = null } = {}) {
-  return page.evaluate(async ({ ranges, hideAt }) => {
+async function exportRanges(page, ranges, { hideAt = null, fast = false } = {}) {
+  return page.evaluate(async ({ ranges, hideAt, fast }) => {
     const { R, enqueue, selClip } = await import('/editor.js'); const { P, tx } = await import('/project.js');
     const c = selClip();
     tx('test trim', (p) => { const cc = p.clips.find((x) => x.id === c.id); cc.ranges = ranges.map(([a, b], i) => ({ id: `r${i}`, src: cc.ranges[0].src, start: a, end: b })); });
     const before = R.jobs.length;
+    const wasFast = R.fast; R.fast = fast;
     enqueue(selClip());
+    R.fast = wasFast;
     const job = R.jobs[before];
     if (!job) throw new Error(document.getElementById('status').textContent || 'export did not start');
     const seen = { titles: [], labels: new Set() };
@@ -100,8 +102,9 @@ async function exportRanges(page, ranges, { hideAt = null } = {}) {
       document.dispatchEvent(new Event('visibilitychange'));
       seen.titles.push(document.title);
     }
-    const t0 = performance.now();
-    while (['queued', 'running'].includes(job.state)) { await new Promise((r) => setTimeout(r, 200)); if (performance.now() - t0 > 120000) throw new Error('export took over 2 minutes'); }
+    const t0 = performance.now(), labels = new Set();
+    while (['queued', 'running'].includes(job.state)) { labels.add(job.label); await new Promise((r) => setTimeout(r, 200)); if (performance.now() - t0 > 120000) throw new Error('export took over 2 minutes'); }
+    const ms = performance.now() - t0;
     if (job.state !== 'ready') throw new Error(`export ${job.state}: ${job.error || ''}`);
     // measure the file
     const v = document.createElement('video'); v.muted = true; v.src = job.url;
@@ -112,8 +115,8 @@ async function exportRanges(page, ranges, { hideAt = null } = {}) {
     const cv = Object.assign(document.createElement('canvas'), { width: 36, height: 64 });
     const g = cv.getContext('2d'); g.drawImage(v, 0, 0, 36, 64);
     const px = (x, y) => { const d = g.getImageData(x, y, 1, 1).data; return d[0] + d[1] + d[2]; };
-    return { dur, w: v.videoWidth, h: v.videoHeight, size: job.blob.size, mime: job.blob.type, corners: [px(1, 1), px(34, 1), px(1, 62), px(34, 62)], seen: { ...seen, labels: [...seen.labels] } };
-  }, { ranges, hideAt });
+    return { ms, jobLabels: [...labels], dur, w: v.videoWidth, h: v.videoHeight, size: job.blob.size, mime: job.blob.type, corners: [px(1, 1), px(34, 1), px(1, 62), px(34, 62)], seen: { ...seen, labels: [...seen.labels] } };
+  }, { ranges, hideAt, fast });
 }
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
@@ -151,16 +154,21 @@ async function runBrowser(name, base) {
     return `export: ${caps.exportMime || 'none'} · fast export: ${caps.fast ? 'yes' : 'no'} · WebGPU: ${caps.webgpu ? 'yes' : 'no'}`;
   });
 
+  const noAudio = await page.evaluate(() => !window.AudioContext);
+  const NOAUDIO = 'this browser build has no AudioContext (Playwright WebKit on Windows), so media cannot open; the app says so on the home page';
   await t('sample podcast: moments found and clean', async () => {
+    if (noAudio) return { skip: NOAUDIO };
     await page.click('#trySample');
     await waitFor(page, () => document.querySelectorAll('#clips .clip').length >= 2, null, 30000, 'the clips (Auto: about 1 per 2 min)');
     const clips = await page.evaluate(async () => { const { P } = await import('/project.js'); return P.project.clips.map((c) => ({ title: c.title, s: c.ranges[0].start, e: c.ranges[0].end })); });
     const titles = clips.map((c) => c.title).join(' / ');
-    if (!/worst mistake/i.test(titles) || !/question/i.test(titles)) throw new Error(`unexpected picks: ${titles}`);
+    if (!/worst mistake/i.test(titles) || !/work for free/i.test(titles)) throw new Error(`unexpected picks: ${titles}`);
+    if (clips.some((c) => /…$/.test(c.title) && c.title.split(' ').length < 6)) throw new Error(`a title is cut too short: ${titles}`);
     return `${clips.length} clips: ${titles}`;
   });
 
   await t('play button: click plays and pauses', async () => {
+    if (noAudio) return { skip: NOAUDIO };
     await page.click('#playBtn'); await page.waitForTimeout(600);
     const a = await page.getAttribute('#playBtn', 'aria-label');
     await page.click('#playBtn'); await page.waitForTimeout(300);
@@ -169,6 +177,7 @@ async function runBrowser(name, base) {
   });
 
   await t('click a caption: dock + inspector', async () => {
+    if (noAudio) return { skip: NOAUDIO };
     await page.evaluate(async () => { const { goTo } = await import('/editor.js'); await goTo(2); });
     await page.waitForTimeout(300);
     const box = await page.evaluate(async () => {
@@ -219,6 +228,7 @@ async function runBrowser(name, base) {
   for (const [label, file] of [['landscape', 'landscape.webm'], ['vertical', 'vertical.webm']]) {
     let opened = false;
     await t(`edit a ${label} video: import`, async () => {
+      if (noAudio) return { skip: NOAUDIO };
       await fresh(); await openEdit(page, `${FIX}${file}`); opened = true;
       const src = await page.evaluate(async () => { const { P } = await import('/project.js'); const s = P.project.sources[0]; return { s, clipEnd: P.project.clips[0].ranges[0].end, layout: P.project.defaults.layout }; });
       if (!(src.s.duration > 7)) throw new Error(`duration read as ${src.s.duration} s (WebM without a duration header)`);
@@ -243,6 +253,16 @@ async function runBrowser(name, base) {
     const out = await exportRanges(page, [[0.5, 2], [5, 6.5]]);
     if (!near(out.dur, 3, 0.6)) throw new Error(`duration ${out.dur.toFixed(2)} s, expected 3`);
     return `${out.dur.toFixed(2)} s from two ranges`;
+  });
+  await t('background-safe export (WebCodecs): exact length', async () => {
+    if (!caps.fast) return { skip: 'this browser has no WebCodecs encoder; the setting is hidden' };
+    const out = await exportRanges(page, [[0.5, 2], [5, 6.5]], { fast: true });
+    const p = [];
+    if (out.w !== 1080 || out.h !== 1920) p.push(`size ${out.w}×${out.h}`);
+    if (!near(out.dur, 3, 0.15)) p.push(`duration ${out.dur.toFixed(2)} s, expected 3`);
+    if (out.corners.some((c) => c < 30)) p.push(`black corners ${out.corners}`);
+    if (p.length) throw new Error(p.join('; '));
+    return `${out.dur.toFixed(2)} s in ${(out.ms / 1000).toFixed(1)} s, ${out.mime}`;
   });
   await t('hidden tab pauses the export, title says so', async () => {
     if (!exportable) return { skip: 'no MediaRecorder video format' };
